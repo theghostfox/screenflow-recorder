@@ -41,7 +41,7 @@ class FloatingControlOverlay(
         val density = context.resources.displayMetrics.density
         val dp = { value: Int -> (value * density).toInt() }
 
-        val layoutParams = WindowManager.LayoutParams(
+        val windowParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -66,7 +66,7 @@ class FloatingControlOverlay(
         }
 
         val dot = View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply {
+            this.layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply {
                 marginEnd = dp(8)
             }
             background = GradientDrawable().apply {
@@ -89,7 +89,7 @@ class FloatingControlOverlay(
         val stopBtn = createChipButton(dp, "⏹", Color.parseColor("#DC2626")) {
             onStopClick()
         }.apply {
-            (layoutParams as LinearLayout.LayoutParams).marginStart = dp(6)
+            (this.layoutParams as LinearLayout.LayoutParams).marginStart = dp(6)
         }
 
         container.addView(dot)
@@ -106,8 +106,8 @@ class FloatingControlOverlay(
         container.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    initialX = layoutParams.x
-                    initialY = layoutParams.y
+                    initialX = windowParams.x
+                    initialY = windowParams.y
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
                     moved = false
@@ -117,9 +117,9 @@ class FloatingControlOverlay(
                     val dx = (event.rawX - initialTouchX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
                     if (abs(dx) > 8 || abs(dy) > 8) moved = true
-                    layoutParams.x = initialX + dx
-                    layoutParams.y = initialY + dy
-                    runCatching { windowManager.updateViewLayout(container, layoutParams) }
+                    windowParams.x = initialX + dx
+                    windowParams.y = initialY + dy
+                    runCatching { windowManager.updateViewLayout(container, windowParams) }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -139,7 +139,7 @@ class FloatingControlOverlay(
         statusDot = dot
 
         runCatching {
-            windowManager.addView(container, layoutParams)
+            windowManager.addView(container, windowParams)
             isShowing = true
         }
     }
