@@ -74,7 +74,7 @@ class RecordingsRepository(private val context: Context) {
     suspend fun renameRecording(uri: Uri, newBaseName: String): Boolean = withContext(Dispatchers.IO) {
         val sanitized = newBaseName
             .trim()
-            .replace(Regex("[^a-zA-Z0-9._\- ]"), "_")
+            .replace(Regex("""[^a-zA-Z0-9._ -]"""), "_")
             .removeSuffix(".mp4")
             .ifBlank { return@withContext false }
 

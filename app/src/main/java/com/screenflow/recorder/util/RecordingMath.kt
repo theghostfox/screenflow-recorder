@@ -108,7 +108,7 @@ object RecordingMath {
 
     fun buildFileName(prefix: String, now: Date = Date()): String {
         val cleanPrefix = prefix.trim()
-            .replace(Regex("[^a-zA-Z0-9._\-]"), "_")
+            .replace(Regex("""[^a-zA-Z0-9._-]"""), "_")
             .ifBlank { "ScreenFlow" }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(now)
         return "${cleanPrefix}_${stamp}.mp4"

@@ -431,7 +431,7 @@ class ScreenRecordService : Service() {
                 }
             }
         }
-        registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        ContextCompat.registerReceiver(this, receiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         screenOffReceiver = receiver
     }
 
