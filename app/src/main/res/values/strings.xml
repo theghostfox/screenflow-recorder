@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ScreenFlow Recorder</string>
+    <string name="tile_label">Bildschirmaufnahme</string>
+    <string name="notification_channel_name">Bildschirmaufnahme</string>
+    <string name="notification_channel_desc">Steuerung und Status der aktiven Bildschirmaufnahme</string>
+    <string name="notification_title_recording">Aufnahme laeuft</string>
+    <string name="notification_title_paused">Aufnahme pausiert</string>
+    <string name="notification_title_countdown">Aufnahme startet in %1$d s</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Fortsetzen</string>
+    <string name="action_stop">Stopp</string>
+</resources>
