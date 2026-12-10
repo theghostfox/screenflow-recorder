@@ -26,11 +26,22 @@ jobs:
         with:
           gradle-version: "8.13"
 
-      - name: Unit-Tests ausfuehren
-        run: gradle testDebugUnitTest
-
-      - name: Debug-APK bauen
-        run: gradle assembleDebug
+      - name: Unit-Tests & Debug-APK bauen (mit Retry bei Maven-429)
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            echo "=== Gradle Build-Versuch ${attempt}/3 ==="
+            if gradle testDebugUnitTest assembleDebug --max-workers=2 2>&1 | tee build.log; then
+              exit 0
+            fi
+            if grep -qE "status code 429|Too Many Requests|Could not GET" build.log && [ "$attempt" -lt 3 ]; then
+              echo "Temporaeres Maven-Rate-Limit erkannt – neuer Versuch in 20 Sekunden..."
+              sleep 20
+            else
+              exit 1
+            fi
+          done
 
       - name: Debug-APK als Artefakt hochladen
         uses: actions/upload-artifact@v4
