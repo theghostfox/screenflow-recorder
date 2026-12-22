@@ -33,6 +33,7 @@ class SettingsRepository(private val context: Context) {
         val VIDEO_BITRATE = stringPreferencesKey("video_bitrate")
         val VIDEO_CODEC = stringPreferencesKey("video_codec")
         val ORIENTATION = stringPreferencesKey("orientation")
+        val NEW_FILE_ON_ROTATION = booleanPreferencesKey("new_file_on_rotation")
         val AUDIO_SOURCE = stringPreferencesKey("audio_source")
         val AUDIO_BITRATE = stringPreferencesKey("audio_bitrate")
         val AUDIO_SAMPLE_RATE = stringPreferencesKey("audio_sample_rate")
@@ -53,6 +54,7 @@ class SettingsRepository(private val context: Context) {
             videoBitrate = enumOrDefault(prefs[Keys.VIDEO_BITRATE], VideoBitrateOption.AUTO),
             videoCodec = enumOrDefault(prefs[Keys.VIDEO_CODEC], VideoCodecOption.H264),
             orientation = enumOrDefault(prefs[Keys.ORIENTATION], OrientationOption.AUTO),
+            newFileOnRotation = prefs[Keys.NEW_FILE_ON_ROTATION] ?: false,
             audioSource = enumOrDefault(prefs[Keys.AUDIO_SOURCE], AudioSourceOption.INTERNAL),
             audioBitrate = enumOrDefault(prefs[Keys.AUDIO_BITRATE], AudioBitrateOption.KBPS_192),
             audioSampleRate = enumOrDefault(prefs[Keys.AUDIO_SAMPLE_RATE], AudioSampleRateOption.HZ_48000),
@@ -75,6 +77,7 @@ class SettingsRepository(private val context: Context) {
                 videoBitrate = enumOrDefault(prefs[Keys.VIDEO_BITRATE], VideoBitrateOption.AUTO),
                 videoCodec = enumOrDefault(prefs[Keys.VIDEO_CODEC], VideoCodecOption.H264),
                 orientation = enumOrDefault(prefs[Keys.ORIENTATION], OrientationOption.AUTO),
+                newFileOnRotation = prefs[Keys.NEW_FILE_ON_ROTATION] ?: false,
                 audioSource = enumOrDefault(prefs[Keys.AUDIO_SOURCE], AudioSourceOption.INTERNAL),
                 audioBitrate = enumOrDefault(prefs[Keys.AUDIO_BITRATE], AudioBitrateOption.KBPS_192),
                 audioSampleRate = enumOrDefault(prefs[Keys.AUDIO_SAMPLE_RATE], AudioSampleRateOption.HZ_48000),
@@ -93,6 +96,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.VIDEO_BITRATE] = updated.videoBitrate.name
             prefs[Keys.VIDEO_CODEC] = updated.videoCodec.name
             prefs[Keys.ORIENTATION] = updated.orientation.name
+            prefs[Keys.NEW_FILE_ON_ROTATION] = updated.newFileOnRotation
             prefs[Keys.AUDIO_SOURCE] = updated.audioSource.name
             prefs[Keys.AUDIO_BITRATE] = updated.audioBitrate.name
             prefs[Keys.AUDIO_SAMPLE_RATE] = updated.audioSampleRate.name

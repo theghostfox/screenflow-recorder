@@ -76,6 +76,8 @@ data class RecorderSettings(
     val videoBitrate: VideoBitrateOption = VideoBitrateOption.AUTO,
     val videoCodec: VideoCodecOption = VideoCodecOption.H264,
     val orientation: OrientationOption = OrientationOption.AUTO,
+    /** Beim Drehen eine neue Datei im passenden Format beginnen, statt das Bild zu verkleinern. */
+    val newFileOnRotation: Boolean = false,
     val audioSource: AudioSourceOption = AudioSourceOption.INTERNAL,
     val audioBitrate: AudioBitrateOption = AudioBitrateOption.KBPS_192,
     val audioSampleRate: AudioSampleRateOption = AudioSampleRateOption.HZ_48000,

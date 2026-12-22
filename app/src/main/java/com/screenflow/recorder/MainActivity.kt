@@ -81,7 +81,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         refreshPermissions()
 
-        if (intent?.getBooleanExtra(EXTRA_AUTO_START_RECORDING, false) == true) {
+        // Nur beim echten Start: Nach dem Drehen liegt derselbe Intent noch vor
+        if (savedInstanceState == null && intent?.getBooleanExtra(EXTRA_AUTO_START_RECORDING, false) == true) {
             initiateRecordingFlow()
         }
 
@@ -89,6 +90,7 @@ class MainActivity : ComponentActivity() {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val recordingState by viewModel.recordingState.collectAsStateWithLifecycle()
             val recordings by viewModel.recordings.collectAsStateWithLifecycle()
+            val freeStorageBytes by viewModel.freeStorageBytes.collectAsStateWithLifecycle()
 
             var selectedTab by rememberTabState()
             val isRecordingActive = recordingState.phase != RecordingPhase.IDLE
@@ -140,6 +142,7 @@ class MainActivity : ComponentActivity() {
                             0 -> RecordScreen(
                                 settings = settings,
                                 recordingState = recordingState,
+                                freeStorageBytes = freeStorageBytes,
                                 hasAudioPermission = hasAudioPermission,
                                 hasNotificationPermission = hasNotificationPermission,
                                 hasOverlayPermission = hasOverlayPermission,
@@ -198,6 +201,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissions()
+        viewModel.refreshFreeStorage()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -208,6 +212,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun initiateRecordingFlow() {
+        // Laeuft oder speichert noch eine Aufnahme, erst deren Ende abwarten
+        if (viewModel.recordingState.value.phase != RecordingPhase.IDLE) return
         refreshPermissions()
         val settings = viewModel.settings.value
         val neededPermissions = mutableListOf<String>()

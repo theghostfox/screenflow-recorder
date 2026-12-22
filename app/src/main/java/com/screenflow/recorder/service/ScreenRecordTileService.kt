@@ -1,5 +1,6 @@
 package com.screenflow.recorder.service
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -19,6 +20,8 @@ class ScreenRecordTileService : TileService() {
         refreshTile()
     }
 
+    // Der alte Aufruf laeuft nur auf Android 13 und aelter
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         super.onClick()
         val phase = RecordingStateRepository.state.value.phase

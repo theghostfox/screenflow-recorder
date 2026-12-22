@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,13 +56,16 @@ import com.screenflow.recorder.data.model.AudioSourceOption
 import com.screenflow.recorder.data.model.RecorderSettings
 import com.screenflow.recorder.data.model.RecordingPhase
 import com.screenflow.recorder.data.model.RecordingState
+import com.screenflow.recorder.data.model.VideoCodecOption
 import com.screenflow.recorder.util.RecordingMath
+import com.screenflow.recorder.util.StorageSpace
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecordScreen(
     settings: RecorderSettings,
     recordingState: RecordingState,
+    freeStorageBytes: Long?,
     hasAudioPermission: Boolean,
     hasNotificationPermission: Boolean,
     hasOverlayPermission: Boolean,
@@ -186,6 +190,7 @@ fun RecordScreen(
                 if (!isActive) {
                     Button(
                         onClick = onStartClick,
+                        enabled = recordingState.phase == RecordingPhase.IDLE,
                         modifier = Modifier.size(92.dp),
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
@@ -277,6 +282,10 @@ fun RecordScreen(
                     AssistChip(onClick = {}, label = { Text(settings.videoBitrate.label) })
                     AssistChip(onClick = {}, label = { Text(settings.videoCodec.name) })
                     AssistChip(onClick = {}, label = { Text("Countdown: ${settings.countdown.label}") })
+                }
+                if (freeStorageBytes != null) {
+                    Spacer(Modifier.height(8.dp))
+                    FreeStorageText(freeBytes = freeStorageBytes, settings = settings)
                 }
             }
         }
@@ -402,4 +411,37 @@ private fun PermissionStatusRow(
             }
         }
     }
+}
+
+@Composable
+private fun FreeStorageText(freeBytes: Long, settings: RecorderSettings) {
+    val metrics = LocalContext.current.resources.displayMetrics
+    val dimensions = RecordingMath.calculateVideoDimensions(
+        screenWidth = metrics.widthPixels,
+        screenHeight = metrics.heightPixels,
+        preset = settings.resolution,
+        orientation = settings.orientation
+    )
+    val minutes = RecordingMath.estimateRecordingMinutes(
+        freeBytes = freeBytes,
+        videoBps = RecordingMath.resolveVideoBitrate(
+            dimensions = dimensions,
+            fps = settings.frameRate.fps,
+            option = settings.videoBitrate,
+            isHevc = settings.videoCodec == VideoCodecOption.H265
+        ),
+        audioBps = if (settings.audioSource == AudioSourceOption.NONE) 0 else settings.audioBitrate.bps,
+        reserveBytes = StorageSpace.STOP_BELOW_BYTES
+    )
+    val isLow = freeBytes < StorageSpace.MIN_BYTES_TO_START
+    val duration = if (minutes >= 120) "${minutes / 60} Stunden" else "$minutes Minuten"
+    Text(
+        text = if (isLow) {
+            "Zu wenig Speicher frei: ${RecordingMath.formatFileSize(freeBytes)}"
+        } else {
+            "${RecordingMath.formatFileSize(freeBytes)} frei – reicht für etwa $duration"
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = if (isLow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }

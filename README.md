@@ -22,8 +22,10 @@ Ein moderner, nativer Bildschirmrecorder für Android (**Kotlin**, **Jetpack Com
   - Bildwiederholrate (24 / 30 / 60 / 90 / 120 FPS)
   - Video-Bitrate (Automatisch oder 4–32 Mbps)
   - Video-Codec (H.264 / H.265) & Ausrichtung (Auto / Hochformat / Querformat)
+  - Optional **neue Datei beim Drehen**, damit Hoch- und Querformat jeweils in voller Größe gespeichert werden
   - Audio-Bitrate (96–256 kbps), Abtastrate (44,1 / 48 kHz), Mono/Stereo
   - Individuelles Dateiname-Präfix & App-Design (System / Hell / Dunkel)
+- **Speicherschutz**: Zeigt freien Speicher und mögliche Aufnahmedauer an und beendet die Aufnahme, bevor der Speicher voll ist
 - **Integrierte Aufnahmen-Mediathek**:
   - Speicherung per Scoped Storage direkt in `Movies/ScreenFlow`
   - Vorschau-Thumbnails, Abspielen, Teilen, Umbenennen und Löschen
@@ -37,6 +39,7 @@ Ein moderner, nativer Bildschirmrecorder für Android (**Kotlin**, **Jetpack Com
 ```bash
 # Projekt in Android Studio öffnen oder per Gradle bauen:
 gradle assembleDebug
+gradle assembleRelease
 gradle testDebugUnitTest
 ```
 

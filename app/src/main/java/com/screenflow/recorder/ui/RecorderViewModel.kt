@@ -11,12 +11,15 @@ import com.screenflow.recorder.data.model.RecordingState
 import com.screenflow.recorder.data.repository.RecordingStateRepository
 import com.screenflow.recorder.data.repository.RecordingsRepository
 import com.screenflow.recorder.data.repository.SettingsRepository
+import com.screenflow.recorder.util.StorageSpace
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class RecorderViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -36,6 +39,9 @@ class RecorderViewModel(application: Application) : AndroidViewModel(application
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val _freeStorageBytes = MutableStateFlow<Long?>(null)
+    val freeStorageBytes: StateFlow<Long?> = _freeStorageBytes.asStateFlow()
 
     init {
         refreshRecordings()
@@ -65,8 +71,15 @@ class RecorderViewModel(application: Application) : AndroidViewModel(application
     fun refreshRecordings() {
         viewModelScope.launch {
             _isRefreshing.value = true
+            refreshFreeStorage()
             _recordings.value = recordingsRepository.loadRecordings()
             _isRefreshing.value = false
+        }
+    }
+
+    fun refreshFreeStorage() {
+        viewModelScope.launch {
+            _freeStorageBytes.value = withContext(Dispatchers.IO) { StorageSpace.freeBytes() }
         }
     }
 

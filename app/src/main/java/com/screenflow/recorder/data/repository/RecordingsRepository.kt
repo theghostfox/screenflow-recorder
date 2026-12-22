@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import com.screenflow.recorder.data.model.RecordedVideo
+import com.screenflow.recorder.util.RecordingMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -72,10 +73,7 @@ class RecordingsRepository(private val context: Context) {
     }
 
     suspend fun renameRecording(uri: Uri, newBaseName: String): Boolean = withContext(Dispatchers.IO) {
-        val sanitized = newBaseName
-            .trim()
-            .replace(Regex("""[^a-zA-Z0-9._ -]"""), "_")
-            .removeSuffix(".mp4")
+        val sanitized = RecordingMath.sanitizeFileName(newBaseName.trim().removeSuffix(".mp4"))
             .ifBlank { return@withContext false }
 
         val values = ContentValues().apply {

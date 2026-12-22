@@ -12,6 +12,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -25,6 +28,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.MediaStore
 import android.util.Log
+import android.view.Surface
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -32,6 +36,7 @@ import com.screenflow.recorder.MainActivity
 import com.screenflow.recorder.R
 import com.screenflow.recorder.ScreenFlowApp
 import com.screenflow.recorder.data.model.AudioSourceOption
+import com.screenflow.recorder.data.model.OrientationOption
 import com.screenflow.recorder.data.model.RecorderSettings
 import com.screenflow.recorder.data.model.RecordingPhase
 import com.screenflow.recorder.data.repository.RecordingStateRepository
@@ -40,15 +45,21 @@ import com.screenflow.recorder.data.repository.SettingsRepository
 import com.screenflow.recorder.engine.MediaEncoderPipeline
 import com.screenflow.recorder.util.RecordingMath
 import com.screenflow.recorder.util.ShakeDetector
+import com.screenflow.recorder.util.StorageSpace
+import com.screenflow.recorder.util.VideoDimensions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class ScreenRecordService : Service() {
 
@@ -56,10 +67,23 @@ class ScreenRecordService : Service() {
     private lateinit var settingsRepository: SettingsRepository
 
     private var mediaProjection: MediaProjection? = null
-    private var encoderPipeline: MediaEncoderPipeline? = null
-    private var outputUri: Uri? = null
-    private var outputFileName: String? = null
-    private var outputPfd: ParcelFileDescriptor? = null
+    private var virtualDisplay: VirtualDisplay? = null
+
+    /** Datei, in die gerade aufgenommen wird, samt zugehoerigem Encoder. */
+    private class Segment(
+        val uri: Uri,
+        val fileName: String,
+        val pfd: ParcelFileDescriptor,
+        val dimensions: VideoDimensions,
+        val pipeline: MediaEncoderPipeline
+    )
+
+    private var segment: Segment? = null
+    private var lastSavedSegment: Segment? = null
+
+    /** Verhindert, dass Stopp und Dateiwechsel beim Drehen gleichzeitig an der Aufnahme arbeiten. */
+    private val segmentMutex = Mutex()
+    private var rotationJob: Job? = null
 
     private var floatingOverlay: FloatingControlOverlay? = null
     private var shakeDetector: ShakeDetector? = null
@@ -70,6 +94,9 @@ class ScreenRecordService : Service() {
     private var activeSettings: RecorderSettings = RecorderSettings()
     private var elapsedMillis: Long = 0L
     private var isPaused = false
+    private var isSessionActive = false
+    private var isStopping = false
+    private var stopError: String? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -102,6 +129,11 @@ class ScreenRecordService : Service() {
                     return START_NOT_STICKY
                 }
 
+                if (isSessionActive) {
+                    Log.w(TAG, "Aufnahme laeuft bereits, zweiter Start ignoriert")
+                    return START_NOT_STICKY
+                }
+                isSessionActive = true
                 handleStartCommand(resultCode, resultData)
             }
             ACTION_PAUSE -> pauseRecording()
@@ -142,8 +174,7 @@ class ScreenRecordService : Service() {
                 projectionManager.getMediaProjection(resultCode, resultData)
             } catch (e: SecurityException) {
                 Log.e(TAG, "MediaProjection abgelehnt", e)
-                RecordingStateRepository.setIdle(error = "Zugriff auf Bildschirmaufnahme abgelehnt.")
-                stopSelf()
+                stopRecordingAndShutdown(error = "Zugriff auf Bildschirmaufnahme abgelehnt.")
                 return@launch
             }
 
@@ -179,49 +210,22 @@ class ScreenRecordService : Service() {
     }
 
     private fun beginActualCapture() {
+        if (isStopping) return
         val projection = mediaProjection ?: run {
             stopRecordingAndShutdown()
             return
         }
-
-        val (screenW, screenH) = readDisplayBounds()
-        val densityDpi = resources.configuration.densityDpi
-        val dimensions = RecordingMath.calculateVideoDimensions(
-            screenWidth = screenW,
-            screenHeight = screenH,
-            preset = activeSettings.resolution,
-            orientation = activeSettings.orientation
-        )
-
-        val fileName = RecordingMath.buildFileName(activeSettings.filePrefix)
-        val uri = createPendingMediaStoreVideo(fileName)
-        val pfd = uri?.let { contentResolver.openFileDescriptor(it, "w") }
-
-        if (uri == null || pfd == null) {
-            RecordingStateRepository.setIdle(error = "Ausgabedatei konnte nicht in Movies/ScreenFlow angelegt werden.")
-            stopRecordingAndShutdown()
+        val freeBytes = StorageSpace.freeBytes()
+        if (freeBytes != null && freeBytes < StorageSpace.MIN_BYTES_TO_START) {
+            stopRecordingAndShutdown(
+                error = "Zu wenig Speicher frei (${RecordingMath.formatFileSize(freeBytes)}). Bitte zuerst Platz schaffen."
+            )
             return
         }
 
-        outputUri = uri
-        outputFileName = fileName
-        outputPfd = pfd
         elapsedMillis = 0L
         isPaused = false
-
-        encoderPipeline = MediaEncoderPipeline(
-            mediaProjection = projection,
-            outputFd = pfd.fileDescriptor,
-            dimensions = dimensions,
-            densityDpi = densityDpi,
-            settings = activeSettings,
-            onPipelineError = { msg ->
-                serviceScope.launch {
-                    RecordingStateRepository.setIdle(error = msg)
-                    stopRecordingAndShutdown()
-                }
-            }
-        ).also { it.start() }
+        if (!startSegment(projection)) return
 
         if (activeSettings.vibrateOnStartStop) {
             vibrateShort()
@@ -242,11 +246,123 @@ class ScreenRecordService : Service() {
         startElapsedTimer()
     }
 
+    private fun currentVideoDimensions(): VideoDimensions {
+        val (screenW, screenH) = readDisplayBounds()
+        return RecordingMath.calculateVideoDimensions(
+            screenWidth = screenW,
+            screenHeight = screenH,
+            preset = activeSettings.resolution,
+            orientation = activeSettings.orientation
+        )
+    }
+
+    /** Beginnt eine neue Datei. Bei einem Fehler wird die Aufnahme beendet und false geliefert. */
+    private fun startSegment(projection: MediaProjection): Boolean {
+        val dimensions = currentVideoDimensions()
+        val fileName = RecordingMath.buildFileName(activeSettings.filePrefix)
+        val uri = runCatching { createPendingMediaStoreVideo(fileName) }.getOrNull()
+        val pfd = uri?.let { runCatching { contentResolver.openFileDescriptor(it, "rw") }.getOrNull() }
+        if (uri == null || pfd == null) {
+            uri?.let(::deleteOutput)
+            stopRecordingAndShutdown(error = "Ausgabedatei konnte nicht in Movies/ScreenFlow angelegt werden.")
+            return false
+        }
+
+        val pipeline = MediaEncoderPipeline(
+            mediaProjection = projection,
+            outputFd = pfd.fileDescriptor,
+            dimensions = dimensions,
+            settings = activeSettings,
+            onPipelineError = { msg -> serviceScope.launch { stopRecordingAndShutdown(error = msg) } }
+        )
+        segment = Segment(uri, fileName, pfd, dimensions, pipeline)
+        return try {
+            showOnVirtualDisplay(projection, pipeline.start(), dimensions)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Aufnahme konnte nicht gestartet werden", e)
+            stopRecordingAndShutdown(
+                error = "Aufnahme-Engine konnte nicht gestartet werden: ${e.localizedMessage ?: e.javaClass.simpleName}"
+            )
+            false
+        }
+    }
+
+    /** Ab Android 14 darf je Freigabe nur ein virtuelles Display erstellt werden, deshalb wird es weiterverwendet. */
+    private fun showOnVirtualDisplay(projection: MediaProjection, surface: Surface, dimensions: VideoDimensions) {
+        val densityDpi = resources.configuration.densityDpi
+        val existing = virtualDisplay
+        if (existing != null) {
+            existing.resize(dimensions.width, dimensions.height, densityDpi)
+            existing.surface = surface
+        } else {
+            virtualDisplay = projection.createVirtualDisplay(
+                "ScreenFlowVirtualDisplay",
+                dimensions.width,
+                dimensions.height,
+                densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                surface,
+                null,
+                null
+            )
+        }
+    }
+
+    /** Schliesst die laufende Datei ab. Unbrauchbare Dateien (kein einziges Bild) werden entfernt. */
+    private suspend fun finishSegment() {
+        val finished = segment ?: return
+        virtualDisplay?.surface = null
+        val isPlayable = withContext(Dispatchers.IO) {
+            val result = finished.pipeline.stop()
+            runCatching { finished.pfd.close() }
+            if (result) finalizePendingMediaStoreVideo(finished.uri) else deleteOutput(finished.uri)
+            result
+        }
+        segment = null
+        if (isPlayable) lastSavedSegment = finished
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        startNewFileIfRotated()
+    }
+
+    private fun startNewFileIfRotated() {
+        if (!activeSettings.newFileOnRotation || activeSettings.orientation != OrientationOption.AUTO) return
+        rotationJob?.cancel()
+        rotationJob = serviceScope.launch {
+            // Kurzes Kippen soll die Aufnahme nicht zerstueckeln
+            delay(ROTATION_SETTLE_MS)
+            withContext(NonCancellable) {
+                segmentMutex.withLock {
+                    val projection = mediaProjection
+                    val current = segment
+                    // In der Pause erst beim Fortsetzen wechseln
+                    if (isStopping || isPaused || projection == null || current == null) return@withLock
+                    if (current.dimensions == currentVideoDimensions()) return@withLock
+                    finishSegment()
+                    if (!isStopping && startSegment(projection) && isPaused) segment?.pipeline?.pause()
+                }
+            }
+        }
+    }
+
     private fun startElapsedTimer() {
         timerJob?.cancel()
         timerJob = serviceScope.launch {
+            var ticks = 0
             while (isActive) {
                 delay(500L)
+                if (++ticks % STORAGE_CHECK_TICKS == 0) {
+                    val freeBytes = StorageSpace.freeBytes()
+                    if (freeBytes != null && freeBytes < StorageSpace.STOP_BELOW_BYTES) {
+                        stopRecordingAndShutdown(
+                            error = "Speicher fast voll – die Aufnahme wurde rechtzeitig beendet und gespeichert."
+                        )
+                        return@launch
+                    }
+                }
                 if (!isPaused && RecordingStateRepository.state.value.phase == RecordingPhase.RECORDING) {
                     elapsedMillis += 500L
                     RecordingStateRepository.updateElapsed(elapsedMillis)
@@ -262,9 +378,9 @@ class ScreenRecordService : Service() {
     }
 
     private fun pauseRecording() {
-        if (isPaused || encoderPipeline == null) return
+        if (isPaused || isStopping || !isCapturing()) return
         isPaused = true
-        encoderPipeline?.pause()
+        segment?.pipeline?.pause()
         RecordingStateRepository.setPaused()
         floatingOverlay?.updateState(elapsedMillis, paused = true)
         updateNotification(
@@ -275,9 +391,9 @@ class ScreenRecordService : Service() {
     }
 
     private fun resumeRecording() {
-        if (!isPaused || encoderPipeline == null) return
+        if (!isPaused || isStopping || !isCapturing()) return
         isPaused = false
-        encoderPipeline?.resume()
+        segment?.pipeline?.resume()
         RecordingStateRepository.setRecording(elapsedMillis)
         floatingOverlay?.updateState(elapsedMillis, paused = false)
         updateNotification(
@@ -285,11 +401,20 @@ class ScreenRecordService : Service() {
             text = "${RecordingMath.formatDuration(elapsedMillis)} • ${activeSettings.resolution.label}",
             paused = false
         )
+        startNewFileIfRotated()
     }
 
-    private fun stopRecordingAndShutdown() {
+    private fun isCapturing(): Boolean = timerJob?.isActive == true
+
+    /** Darf beliebig oft aufgerufen werden (Benachrichtigung, Overlay, Kachel, System); nur der erste Aufruf stoppt. */
+    private fun stopRecordingAndShutdown(error: String? = null) {
+        if (stopError == null) stopError = error
+        if (isStopping) return
+        isStopping = true
+
         countdownJob?.cancel()
         timerJob?.cancel()
+        rotationJob?.cancel()
         shakeDetector?.stop()
         shakeDetector = null
         unregisterScreenOffReceiver()
@@ -297,41 +422,34 @@ class ScreenRecordService : Service() {
         floatingOverlay?.hide()
         floatingOverlay = null
 
-        val hadActivePipeline = encoderPipeline != null
         RecordingStateRepository.setStopping()
 
-        serviceScope.launch(Dispatchers.IO) {
-            runCatching { encoderPipeline?.stop() }
-            encoderPipeline = null
+        serviceScope.launch {
+            segmentMutex.withLock {
+                val hadSegment = segment != null
+                finishSegment()
+                if (hadSegment && lastSavedSegment == null && stopError == null) {
+                    stopError = "Es wurde kein Bild aufgezeichnet, deshalb wurde keine Datei gespeichert."
+                }
+            }
 
-            runCatching { outputPfd?.close() }
-            outputPfd = null
-
+            runCatching { virtualDisplay?.release() }
+            virtualDisplay = null
             runCatching {
                 mediaProjection?.unregisterCallback(projectionCallback)
                 mediaProjection?.stop()
             }
             mediaProjection = null
 
-            val savedUri = outputUri
-            val savedName = outputFileName
-            if (savedUri != null) {
-                if (hadActivePipeline) {
-                    finalizePendingMediaStoreVideo(savedUri)
-                } else {
-                    runCatching { contentResolver.delete(savedUri, null, null) }
-                }
-            }
-            outputUri = null
-            outputFileName = null
-
-            if (hadActivePipeline && activeSettings.vibrateOnStartStop) {
+            val saved = lastSavedSegment
+            if (saved != null && activeSettings.vibrateOnStartStop) {
                 vibrateShort()
             }
 
             RecordingStateRepository.setIdle(
-                savedUri = if (hadActivePipeline) savedUri else null,
-                savedName = if (hadActivePipeline) savedName else null
+                savedUri = saved?.uri,
+                savedName = saved?.fileName,
+                error = stopError
             )
 
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -347,6 +465,10 @@ class ScreenRecordService : Service() {
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
         return contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+    }
+
+    private fun deleteOutput(uri: Uri) {
+        runCatching { contentResolver.delete(uri, null, null) }
     }
 
     private fun finalizePendingMediaStoreVideo(uri: Uri) {
@@ -465,6 +587,8 @@ class ScreenRecordService : Service() {
     companion object {
         private const val TAG = "ScreenRecordService"
         private const val NOTIFICATION_ID = 4041
+        private const val ROTATION_SETTLE_MS = 700L
+        private const val STORAGE_CHECK_TICKS = 4
 
         const val ACTION_START = "com.screenflow.recorder.action.START"
         const val ACTION_PAUSE = "com.screenflow.recorder.action.PAUSE"

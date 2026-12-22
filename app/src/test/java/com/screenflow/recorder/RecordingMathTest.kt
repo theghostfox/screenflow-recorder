@@ -72,5 +72,21 @@ class RecordingMathTest {
         val name = RecordingMath.buildFileName("My/Screen:Clip", Date(0L))
         assertTrue(name.startsWith("My_Screen_Clip_"))
         assertTrue(name.endsWith(".mp4"))
+        assertTrue(RecordingMath.buildFileName("Grüße an Jörg", Date(0L)).startsWith("Grüße_an_Jörg_"))
+        assertTrue(RecordingMath.buildFileName(" ", Date(0L)).startsWith("ScreenFlow_"))
+    }
+
+    @Test
+    fun `sanitizeFileName keeps umlauts and removes forbidden characters`() {
+        assertEquals("Übung für Größe", RecordingMath.sanitizeFileName(" Übung für Größe "))
+        assertEquals("a_b_c_d", RecordingMath.sanitizeFileName("a/b\\c:d"))
+        assertEquals("versteckt", RecordingMath.sanitizeFileName(".versteckt"))
+    }
+
+    @Test
+    fun `estimateRecordingMinutes subtracts the reserve`() {
+        // 8 Mbit/s = 60 MB pro Minute
+        assertEquals(10L, RecordingMath.estimateRecordingMinutes(700_000_000L, 8_000_000, 0, 100_000_000L))
+        assertEquals(0L, RecordingMath.estimateRecordingMinutes(50L, 8_000_000, 0, 100L))
     }
 }

@@ -106,10 +106,23 @@ object RecordingMath {
         return max(aligned, 16)
     }
 
+    /** Entfernt nur Zeichen, die in Dateinamen verboten sind; Umlaute und Emojis bleiben erhalten. */
+    fun sanitizeFileName(name: String): String =
+        name.trim()
+            .replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_")
+            // Ein fuehrender Punkt wuerde die Datei verstecken
+            .trimStart('.')
+            .trim()
+
+    /** Geschaetzte Aufnahmedauer in Minuten, bis der Speicher (abzueglich Reserve) voll ist. */
+    fun estimateRecordingMinutes(freeBytes: Long, videoBps: Int, audioBps: Int, reserveBytes: Long): Long {
+        val bytesPerMinute = (videoBps.toLong() + audioBps.toLong()) * 60L / 8L
+        if (bytesPerMinute <= 0L) return 0L
+        return (freeBytes - reserveBytes).coerceAtLeast(0L) / bytesPerMinute
+    }
+
     fun buildFileName(prefix: String, now: Date = Date()): String {
-        val cleanPrefix = prefix.trim()
-            .replace(Regex("""[^a-zA-Z0-9._-]"""), "_")
-            .ifBlank { "ScreenFlow" }
+        val cleanPrefix = sanitizeFileName(prefix).replace(' ', '_').ifBlank { "ScreenFlow" }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(now)
         return "${cleanPrefix}_${stamp}.mp4"
     }

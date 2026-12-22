@@ -124,6 +124,15 @@ fun SettingsScreen(
                 enabled = !isRecordingActive,
                 onSelect = { chosen -> onUpdateSettings { it.copy(orientation = chosen) } }
             )
+            HorizontalDivider()
+            SwitchSettingRow(
+                title = "Beim Drehen neue Datei",
+                subtitle = "Speichert Hoch- und Querformat getrennt in voller Größe. Aus: eine Datei, " +
+                    "gedrehtes Bild wird verkleinert.",
+                checked = settings.newFileOnRotation,
+                enabled = !isRecordingActive && settings.orientation == OrientationOption.AUTO,
+                onCheckedChange = { checked -> onUpdateSettings { it.copy(newFileOnRotation = checked) } }
+            )
         }
 
         // AUDIO-EINSTELLUNGEN
